@@ -32,7 +32,7 @@ concurrency:
 env:
   # The collector, as a full commit SHA of openctemio/vulnfeed or one of its
   # release tags (vX.Y.Z). Moved by pull request only.
-  VULNFEED_REF: a4937bd34baf5a4d235e9341754f160b3c1dc7a2
+  VULNFEED_REF: f37b8893a3729ffa7db698b00c54de2ba49dd187
   # Where the sequence continues from on the very first run, when this
   # repository has no release yet.
   LEGACY_REPO: openctemio/vulnfeed
@@ -200,6 +200,7 @@ jobs:
           This product uses data from the NVD API but is not endorsed or certified by the NVD.
           CISA Known Exploited Vulnerabilities Catalog, a work of the U.S. government. EPSS scores from the Forum of Incident Response and Security Teams (https://www.first.org/epss), used with attribution.
           CVE records from the CVE List of the CVE Program. CVE is a registered trademark of The MITRE Corporation.
+          SSVC decision points from CISA Vulnrichment. Exploit evidence (facts and links only) from Metasploit Framework module metadata (Rapid7, BSD-3-Clause), nuclei-templates (ProjectDiscovery, MIT), Exploit-DB and PoC-in-GitHub (CC0 1.0).
           See NOTICE for the terms of every source.
           NOTES
           # A draft first (platforms read releases/latest, which never names
