@@ -32,7 +32,7 @@ concurrency:
 env:
   # The collector, as a full commit SHA of openctemio/vulnfeed or one of its
   # release tags (vX.Y.Z). Moved by pull request only.
-  VULNFEED_REF: f37b8893a3729ffa7db698b00c54de2ba49dd187
+  VULNFEED_REF: 514882e18bf09244f80846be6490d79c9fcd465f
   # Where the sequence continues from on the very first run, when this
   # repository has no release yet.
   LEGACY_REPO: openctemio/vulnfeed
