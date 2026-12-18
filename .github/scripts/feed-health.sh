@@ -10,14 +10,16 @@
 #                             unhealthy, close it when healthy
 #
 # Environment: GH_TOKEN, REPO (owner/name; default $GITHUB_REPOSITORY),
-# STALE_AFTER_MIN (default 120), DUE_AFTER_MIN (default 55).
+# STALE_AFTER_MIN (default 720), DUE_AFTER_MIN (default 55),
+# FAIL_RUNS (consecutive failed runs that raise the alert; default 2).
 set -euo pipefail
 
 REPO="${REPO:-${GITHUB_REPOSITORY:?set REPO or GITHUB_REPOSITORY}}"
-STALE_AFTER_MIN="${STALE_AFTER_MIN:-120}"
+STALE_AFTER_MIN="${STALE_AFTER_MIN:-720}"
+FAIL_RUNS="${FAIL_RUNS:-2}"
 DUE_AFTER_MIN="${DUE_AFTER_MIN:-55}"
 LABEL="feed-stale"
-TITLE="Vulnerability bundle feed is stale or failing"
+TITLE="Feed publish failing"
 
 now_s() { date -u +%s; }
 
@@ -36,8 +38,22 @@ runs() {
     --json databaseId,status,conclusion,createdAt,event,url
 }
 
-# state sets TAG, AGE_MIN, ACTIVE (0/1), FAILED_URL ("" when the last
-# finished run did not fail) and PROBLEMS (one line each).
+# failure_detail prints the failing step of a run and its error line, from
+# the run's own job record and log.
+failure_detail() {
+  local id="$1" step line
+  step="$(gh run view "$id" --repo "$REPO" --json jobs \
+    --jq '[.jobs[] | . as $j | .steps[] | select(.conclusion == "failure") | "\($j.name) / \(.name)"][0] // "unknown step"' 2>/dev/null || true)"
+  line="$(gh run view "$id" --repo "$REPO" --log-failed 2>/dev/null \
+    | sed -E 's/\x1b\[[0-9;]*m//g' \
+    | { grep -E '##\[error\]|[Ee]rror|refus|FAIL' || true; } | { grep -v 'Process completed with exit code' || true; } | tail -n 1 \
+    | sed -E 's/^[^\t]*\t[^\t]*\t//; s/^[0-9T:.Z-]+ //' | tr -d '`@' | cut -c1-300 || true)"
+  printf 'Failing step: %s\nError line: `%s`\n' "${step:-unknown step}" "${line:-(none found in the log)}"
+}
+
+# state sets TAG, AGE_MIN, ACTIVE (0/1), FAILED_URL ("" unless the last
+# FAIL_RUNS finished runs all failed; the newest of them), FAILED_DETAIL and
+# PROBLEMS (one line each).
 state() {
   local rel r
   rel="$(newest_release)"
@@ -51,17 +67,23 @@ state() {
   fi
   r="$(runs)"
   ACTIVE="$(jq -r '[.[] | select(.status != "completed")] | if length > 0 then 1 else 0 end' <<<"$r")"
-  # The last run that finished. "cancelled" is not a failure: a queued run
-  # is cancelled when a newer one replaces it (concurrency group).
-  FAILED_URL="$(jq -r '[.[] | select(.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped")][0]
-    | select(. != null) | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
-    | .url' <<<"$r")"
+  # The last FAIL_RUNS runs that finished (scheduled, or dispatched by the
+  # outside scheduler). "cancelled" is not a failure: a queued run is
+  # cancelled when a newer one replaces it (concurrency group).
+  FAILED_URL="$(jq -r --argjson n "$FAIL_RUNS" '[.[] | select(.status == "completed" and .conclusion != "cancelled" and .conclusion != "skipped"
+      and (.event == "schedule" or .event == "workflow_dispatch"))][:$n]
+    | select(length == $n and all(.[]; .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure"))
+    | .[0].url' <<<"$r")"
+  FAILED_DETAIL=""
+  if [ -n "$FAILED_URL" ]; then
+    FAILED_DETAIL="$(failure_detail "${FAILED_URL##*/}")"
+  fi
   PROBLEMS=""
   if [ "$AGE_MIN" -gt "$STALE_AFTER_MIN" ]; then
     PROBLEMS+="- The newest release ${TAG} is ${AGE_MIN} minutes old (limit ${STALE_AFTER_MIN})."$'\n'
   fi
   if [ -n "$FAILED_URL" ]; then
-    PROBLEMS+="- The last publish run failed: ${FAILED_URL}"$'\n'
+    PROBLEMS+="- The last ${FAIL_RUNS} publish runs failed: ${FAILED_URL}"$'\n'"${FAILED_DETAIL}"$'\n'
   fi
 }
 
@@ -101,7 +123,7 @@ cmd_alert() {
     else
       # Keep the open issue current; a new failed run adds a comment so the
       # watchers are told again.
-      gh issue edit "$open" --repo "$REPO" --body "$body" >/dev/null
+      gh issue edit "$open" --repo "$REPO" --title "$TITLE" --body "$body" >/dev/null
       if [ -n "$FAILED_URL" ] && ! gh issue view "$open" --repo "$REPO" --json comments \
            --jq '.comments[].body' | grep -qF "$FAILED_URL"; then
         gh issue comment "$open" --repo "$REPO" --body "Another publish run failed: ${FAILED_URL}"
