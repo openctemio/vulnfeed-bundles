@@ -4,8 +4,9 @@ name: Feed watch
 # workflows on a best-effort basis and skips many hourly runs, so freshness
 # cannot depend on publish.yml's own cron. This workflow:
 #
-#   - opens the "feed-stale" issue (the maintainers are notified) when the
-#     newest release is older than two hours or the last publish run failed,
+#   - opens the "Feed publish failing" issue (the maintainers are notified) when the
+#     newest release is older than 12 hours or the last two publish runs failed
+#     (it names the failing step and the error line),
 #     and closes it when the feed is healthy again;
 #   - dispatches publish.yml when a release is due and no run is queued.
 #
